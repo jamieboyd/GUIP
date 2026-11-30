@@ -1,9 +1,9 @@
 #pragma TextEncoding = "UTF-8"
 #pragma rtGlobals=3		// Use modern global access method.
 #pragma IgorVersion=6.1
-#pragma version = 1.1
+#pragma version = 1.2
 
-// Modified: 2026/11/29 by Jamie Boyd added another mehod for SI setvariables
+// Modified: 2026/11/29 by Jamie Boyd added another method for SI setvariables
 //	Modified: 2026/08/31 by Jamie Boyd added another method for 3-position toggle switch
 //	Modified: 2026/06/26 by Jamie Boyd better handling of sliders moving together
 //	Modified: 2026/06/19 by Jamie Boyd added extra option for MinMax slider
@@ -232,13 +232,13 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 						increment /= 10
 					endif
 					if (sva.mousePart == 1)
-						ctrlVal -= info.increment/info.multiplier
+						ctrlVal -= info.increment / info.multiplier
 						ctrlVal += increment/info.multiplier
 					elseif (sva.mousePart == 2)
 						ctrlVal += info.increment/info.multiplier
 						ctrlVal -= increment/info.multiplier
 					endif
-					ctrlVal = max (info.valMin, min (info.valMax, ctrlVal))
+					ctrlVal = max (info.valMin, min (info.valMax, ctrlVal*info.multiplier))
 				else
 					ctrlVal *= info.multiplier
 				endif
@@ -298,8 +298,9 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 			// if SI prefix was changed, save in INFO user data
 			if (info.SIprefix  != ctrlSIPrefix)
 				info.SIprefix = ctrlSIPrefix
-				info.multiplier = GUIPSISetvar2MultFromPrefix (ctrlSIPrefix)
 			endif
+			info.multiplier = GUIPSISetvar2MultFromPrefix (ctrlSIPrefix)
+
 			StructPut/S info, infoStr
 			SetVariable $sva.ctrlname win=$sva.win, userdata(INFO)=infoStr
 			// set theVar, which will call dependency update

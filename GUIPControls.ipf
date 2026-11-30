@@ -3,7 +3,7 @@
 #pragma IgorVersion=6.1
 #pragma version = 1.1
 
-// Modified: 2026/11/24 by Jamie Boyd added another mehod for SI setvariables
+// Modified: 2026/11/29 by Jamie Boyd added another mehod for SI setvariables
 //	Modified: 2026/08/31 by Jamie Boyd added another method for 3-position toggle switch
 //	Modified: 2026/06/26 by Jamie Boyd better handling of sliders moving together
 //	Modified: 2026/06/19 by Jamie Boyd added extra option for MinMax slider
@@ -17,14 +17,9 @@
 
 
 //********************************************** GUIPSetVar2 **************************************************
-// GUIPSIsetVar2Proc is another SetVariable Proc for SI Prefixes, but WITHOUT using the Wavemetrics %w Conversion Specifier
-// The %w formatting specifier prints very large or small numbers in an easily readable manner using an SI prefix such as µ, m, k, M, etc
-// It would be nice to use this in a setvariable control, especially if a large range of numbers might be displayed. Unfortunately, the manual says:
-// "Never use leading text or the "%W" format for numbers, because Igor reads the value back without interpreting the extra text."
-// This procedure provides a way to get a similar effect, without using the "%W" specifier.
-
+// GUIPSIsetVar2Proc is another SetVariable Proc that displays values with SI Prefixes, but WITHOUT using the Wavemetrics %w Conversion Specifier
 // The approach is for the setvariable to display a shadow variable that tracks the real variable, but with an SI prefix applied, so if the real variable is .001V,
-// the shadow variable is 1 and is displayed in the setvariable with format "%.4g mV". When the shadow variable is updated in the Setvariable, the control procedure
+// the shadow variable is 1 and is displayed in the setvariable with format "%.5g mV". When the shadow variable is updated in the Setvariable, the control procedure
 // updates the real variable accordingly. The shadow variable has a dependency applied so that when the real variable is changed, the shadow variable gets updated. 
 
 //	pressing command/ctrl when clicking on the setvariable means multiply the current setvariable increment by 10
@@ -32,7 +27,7 @@
 //	shift-command/ctrl means multiply by 100
 // 	shift-option/alt means divide by 100
 
-
+// ***************************************************************************************************************
 // Data structure for SI setvar 2
 Structure SIsetVar2Struct
 	uchar SIprefix			// current SI prefix
@@ -48,9 +43,9 @@ EndStructure
 
 
 
-//*****************************************************************************************************
-// Modifies a setvariable control to use GUIPSIsetVarProc
-// Last Modified: 2026/11/17 by Jamie Boyd - first version
+//******************************* GUIPSIsetVar2Enable **********************************************************************
+// Modifies a setvariable control to use GUIPSIsetVar2Proc
+// Last Modified: 2026/11/29 by Jamie Boyd  - added some bounds checking
 function GUIPSIsetVar2Enable (panelName, setVariableName, addFuncStr, MinVal, MaxVal, MinIncr, adjustIncr, nDisplayDigits, unitStr, theVariablePath, wavePnt)
 	string panelName			// name of panel control is on, or empty string for topmost window
 	string setVariableName		// name of control
@@ -141,7 +136,9 @@ function GUIPSIsetVar2Enable (panelName, setVariableName, addFuncStr, MinVal, Ma
 end
 
 
-
+//******************************* GUIPSIsetVar2SetLimits **********************************************************************
+// Modifies the limits of the setvariable range. Use NaN to leave one of vallMin or valMax unchanged
+// last modified 2026/11/29 by Jamie Boyd
 Function GUIPSIsetVar2SetLimits(panelName, ctrlName, valMin, valMax)
 	string panelName
 	String ctrlName
@@ -153,8 +150,12 @@ Function GUIPSIsetVar2SetLimits(panelName, ctrlName, valMin, valMax)
 	// get the info structure from INFO user data
 	StructGet/S info, GetUserData(panelName, ctrlName, "INFO")
 	// set min and max
-	info.valMin = valMin
-	info.valMax = valMax
+	if (numtype (valMin) == 0)
+		info.valMin = valMin
+	endif
+	if (numtype(valMax) == 0)
+		info.valMax = valMax
+	endif
 	// save info struct in user data
 	StructPut/S info, infoStr
 	SetVariable $ctrlname win=$panelName, userdata(INFO)=infoStr
@@ -162,8 +163,9 @@ Function GUIPSIsetVar2SetLimits(panelName, ctrlName, valMin, valMax)
 	SetVariable $ctrlname win=$panelName, limits={info.valMin/info.multiplier, info.valMax/info.multiplier, info.increment/info.multiplier}
 end
 
-
-// unsets autoincrement
+//******************************* GUIPSIsetVar2SetIncrement **********************************************************************
+// Sets the increment that will be applied when up or down arrows are pressed. Using this procedure will stop auto-updating ofincrement
+// last modified 2026/11/29 by Jamie Boyd
 Function GUIPSIsetVar2SetIncrement(panelName, ctrlName, increment)
 	string panelName
 	String ctrlName
@@ -186,7 +188,9 @@ end
 
 
 
-
+//******************************* GUIPSIsetVar2Proc **********************************************************************
+// Setvariable procedure that displays a shadow value with SI prefix applied, while changing the value of the controlled variable appropriately 
+// last modified 2026/11/29 by Jamie Boyd
 Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 	STRUCT WMSetVariableAction &sva
 
@@ -199,6 +203,9 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 			NVAR theShadowVar = $"root:packages:GUIP_shadows:" + sva.win + ":" + sva.ctrlName
 			setformula theShadowVar ""
 			killvariables theShadowVar
+			if (GUIPCountObjs ("root:packages:GUIP_shadows:" + sva.win, 2, "*", 0) == 0)
+				killDataFolder/Z $"root:packages:GUIP_shadows:" + sva.win
+			endif
 			break
 		case 3:			// 3 Live update - called for up and down arrows, and some other un-wanted events
 			if ((sva.mousePart == 1) || (sva.mousePart == 2)) 	// filters out unwanted events
@@ -212,16 +219,16 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 				endif
 				// check for modifiers for increment and update the variable
 				// updating the variable will cause a dependency update event where we will adjust setvariable appearance, if necessary
+				variable ctrlVal = sva.dval
 				if ((sva.eventMod & 8) || (sva.eventMod & 4))// modifiers command/ctrl or option/alt
 					variable increment = info.increment
-					variable ctrlVal = sva.dval
-					if ((sva.eventMod & 10) == 10)  //mult by 100 
+					if (sva.eventMod == 11)  	// mouse down plus shift plus command/control for mult by 100 
 						increment *= 100
-					elseif ((sva.eventMod & 6) == 6) // divide by 100
+					elseif (sva.eventMod == 7) //  mouse down plus shift plus option/alt to divide by 100
 						increment /= 100
-					elseif  ((sva.eventMod & 8) == 8)  //mult by 10
+					elseif  (sva.eventMod == 9)  //  mouse down plus command/control to mult by 10
 						increment *= 10
-					elseif  ((sva.eventMod & 4) == 4)	// divide by 10
+					elseif  (sva.eventMod == 5)	//  mouse down plus  option/alt to divide by 10
 						increment /= 10
 					endif
 					if (sva.mousePart == 1)
@@ -231,24 +238,15 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 						ctrlVal += info.increment/info.multiplier
 						ctrlVal -= increment/info.multiplier
 					endif
-					if (info.wavePnt < 0)
-						theVar = ctrlVal * info.multiplier
-					else
-						theVarWave [info.wavePnt] = ctrlVal * info.multiplier
-					endif
+					ctrlVal = max (info.valMin, min (info.valMax, ctrlVal))
 				else
-					if (info.wavePnt < 0)
-						theVar = sva.dval * info.multiplier
-					else
-						theVarWave [info.wavePnt] = sva.dval * info.multiplier
-					endif
+					ctrlVal *= info.multiplier
 				endif
-				if (abs(theVar) < 1e-21)
-					if (info.wavePnt < 0)
-						theVar = 0
-					else
-						theVarWave [info.wavePnt]  = 0
-					endif
+				// set the var
+				if (info.wavePnt < 0)
+					theVar = ctrlVal
+				else
+					theVarWave [info.wavePnt] = ctrlVal
 				endif
 				// run optional function
 				FUNCREF  GUIPprotoFuncVSS extraFunc = $GetUserData(sva.win, sva.ctrlName, "FUNCSTR") //reference to additional function to run, if any

@@ -46,7 +46,7 @@ EndStructure
 //******************************* GUIPSIsetVar2Enable **********************************************************************
 // Modifies a setvariable control to use GUIPSIsetVar2Proc
 // Last Modified: 2026/11/29 by Jamie Boyd  - added some bounds checking
-function GUIPSIsetVar2Enable (panelName, setVariableName, addFuncStr, MinVal, MaxVal, MinIncr, adjustIncr, nDisplayDigits, unitStr, theVariablePath, wavePnt)
+function GUIPSIsetVar2Enable(panelName, setVariableName, addFuncStr, MinVal, MaxVal, MinIncr, adjustIncr, nDisplayDigits, unitStr, theVariablePath, wavePnt)
 	string panelName			// name of panel control is on, or empty string for topmost window
 	string setVariableName		// name of control
 	string addFuncStr			// name of additional setvariable function to run after adjusting value of variable, or "" if no function 
@@ -190,13 +190,19 @@ end
 
 //******************************* GUIPSIsetVar2Proc **********************************************************************
 // Setvariable procedure that displays a shadow value with SI prefix applied, while changing the value of the controlled variable appropriately 
+// cases 3 and 8 respond to user interaction and change the value of the controlled variable, but do not change the shadow variable displayed in the setvariable
+// case 3 handles Live updates triggered by user pressing the up and down arrows, with possible modifier keys
+// case 8 handles directly editing the contentents of the setvariable, where user can change value and/or SI prefix
+// case 6 is called y dependency update whenever the controlled variable is changed by case 3 or 8, or when the controlled variable is changed outside the setvariable. 
+// The shadow variable isa changed and SI prefix is updated, but the controlled variable is NOT changed
 // last modified 2026/11/30 by Jamie Boyd
 Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 	STRUCT WMSetVariableAction &sva
-
+	
 	Struct SIsetVar2Struct info
 	String infoStr
-
+	Variable ctrlVal
+	
 	switch (sva.eventCode)
 		case -1:			// -1 control being killed
 			// delete the associated shadow variable
@@ -208,13 +214,12 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 				killDataFolder/Z $"root:packages:GUIP_shadows:" + sva.win
 			endif
 			break
-		case 3:			// 3 Live update - called for up and down arrows, and some other un-wanted events
+		case 3:		// 3 Live update - called for up and down arrows, and some other un-wanted events
 			if ((sva.mousePart == 1) || (sva.mousePart == 2)) 	// filters out unwanted events
 				// get the info structure from INFO user data
 				StructGet/S info, GetUserData(sva.win, sva.ctrlName, "INFO")
-				// make a reference to the variable or wave pointed to by the PATH user data
+				// make a reference to the variable or wave element pointed to by the PATH user data
 				// and put value in a local variable
-				variable ctrlVal
 				if (info.wavePnt < 0)
 					NVAR theVar = $GetUserData(sva.win, sva.ctrlName, "PATH")
 					ctrlVal = theVar
@@ -235,16 +240,16 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 						increment /= 10
 					endif
 				endif
-				// add the possibly adjusted increment to the variable
+				// add/subtract the possibly adjusted increment to the variable
 				if (sva.mousePart == 1) // up arrow
 					ctrlVal += increment
 				elseif (sva.mousePart == 2) // down arrow
 					ctrlVal -= increment
 				endif
-				// because adjusted increments may go past the Min or max, scrunch to min/max
+				// because adjusted increments may go past the min or max, scrunch to min/max
 				ctrlVal = max (info.valMin, min (info.valMax, ctrlVal))
 				// set the real controlled variable to the modified local copy
-				// updating the controlled variable will cause a dependency update event where we will adjust setvariable appearance, if necessary
+				// updating the controlled variable will cause a dependency update event (6) where we will adjust setvariable appearance, if necessary
 				if (info.wavePnt < 0)
 					theVar = ctrlVal
 				else
@@ -252,31 +257,29 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 				endif
 				// run optional function
 				FUNCREF  GUIPprotoFuncVSS extraFunc = $GetUserData(sva.win, sva.ctrlName, "FUNCSTR") //reference to additional function to run, if any
-				if (info.wavePnt < 0)
-					extraFunc (theVar, sva.win, sva.ctrlName)
-				else
-					extraFunc (theVarWave [info.wavePnt], sva.win, sva.ctrlName)
-				endif
+				extraFunc (ctrlVal, sva.win, sva.ctrlName)
 			endif
 			break
-		case 8:			// 8 End Edit - called after an edit in the setvariable contents.
-			// make a reference to the variable pointed to by the path
+		case 8:		// 8 End Edit - called after an edit in the setvariable contents.
 			// get the info structure from INFO user data
 			StructGet/S info, GetUserData(sva.win, sva.ctrlName, "INFO")
 			// make a reference to the variable or wave pointed to by the PATH user data
 			if (info.wavePnt < 0)
 				NVAR theVar = $GetUserData(sva.win, sva.ctrlName, "PATH")
+				ctrlVal = theVar
 			else
 				WAVE theVarWave= $GetUserData(sva.win, sva.ctrlName, "PATH")
+				ctrlVal = theVarWave [info.wavePnt]
 			endif
 			// parse string that user entered.
 			string ctrlValueStr		// value user typed, may contain exponent notation, in format like E3, e3, E-3, e-3
 			string ctrlSIPrefixStr	// SI prefix, what we care about
 			string ctrlBaseUnit		// not allowed to change, we compare and make sure user has not changed or omitted it
 			// use split string on what user typed.
-			// First pattern for the numeric value was from https://stackoverflow.com/questions/638565/parsing-scientific-notation-sensibly
-			// the second gets an SI prefix or gets nothing if no SI prefix was entered
-			// the third pattern gets any number of letters and will get the base units
+			// First pattern to get a numeric value that optionally uses scientific notation is from 
+			// https://stackoverflow.com/questions/638565/parsing-scientific-notation-sensibly
+			// the second pattern gets an SI prefix or gets nothing if no SI prefix was entered
+			// the third pattern gets any number of letters and will get the string for the base unit
 			String regExp = "(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+\-]?\d+)?)(\s*[yzafpnuμµmkMGTPEZY]?)([[:alpha:]]+)"
 			SplitString /E=(regExp) sva.sval, ctrlValueStr, ctrlSIPrefixStr, ctrlBaseUnit
 			// sanity check the value parsed from string representation sva.sval. It should match the numeric value in sva.dval
@@ -300,51 +303,47 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 			else
 				ctrlSIPrefix = char2num (ctrlSIPrefixStr)
 			endif
-			// if SI prefix was changed, save in INFO user data
-			if (info.SIprefix  != ctrlSIPrefix)
-				info.SIprefix = ctrlSIPrefix
-			endif
+			// save possibly changed SI prefix in INFO struct
+			info.SIprefix = ctrlSIPrefix
 			// set the multiplier from the SI prefix entered by user and save the info struct
 			info.multiplier = GUIPSISetvar2MultFromPrefix (ctrlSIPrefix)
 			StructPut/S info, infoStr
 			SetVariable $sva.ctrlname win=$sva.win, userdata(INFO)=infoStr
-			// set theVar, which will call dependency update
+			// multiply local copy of controlled variable with multiplier
+			ctrlVal = sva.dval * info.multiplier
+			// set controlled variable to local copy
 			if (info.wavePnt < 0)
-				theVar = sva.dval * info.multiplier
+				theVar = ctrlVal
 			else
-				theVarWave [info.wavePnt] =sva.dval * info.multiplier
+				theVarWave [info.wavePnt] = ctrlVal
 			endif
 			// run optional function
 			FUNCREF  GUIPprotoFuncVSS extraFunc = $GetUserData(sva.win, sva.ctrlName, "FUNCSTR") //reference to additional function to run, if any
-			if (info.wavePnt < 0)
-				extraFunc (theVar, sva.win, sva.ctrlName)
-			else
-				extraFunc (theVarWave[info.wavePnt], sva.win, sva.ctrlName)
-			endif
+			extraFunc (ctrlVal, sva.win, sva.ctrlName)
 			break
-		case 6:   // "6 Value changed by dependency update"
+		case 6:   // 6 Value changed by dependency update
 			// get the info structure from INFO user data
 			StructGet/S info, GetUserData(sva.win, sva.ctrlName, "INFO")
-			// make a reference to the variable pointed to by the path
+			// make a reference to the variable or wave element pointed to by the path
 			if (info.wavePnt < 0)
 				NVAR theVar = $GetUserData(sva.win, sva.ctrlName, "PATH")
-				GUIPSISetvar2SetSI (theVar, info)
-				if (info.adjustIncrement)
-					info.increment = GUIPSetVar2SetIncr(theVar, info.minIncrement)
-				endif
+				ctrlVal = theVar
 			else
 				WAVE theVarWave = $GetUserData(sva.win, sva.ctrlName, "PATH")
-				GUIPSISetvar2SetSI (theVarWave[info.wavePnt], info)
-				if (info.adjustIncrement)
-					info.increment = GUIPSetVar2SetIncr(theVarWave[info.wavePnt], info.minIncrement)
-				endif
+				ctrlVal = theVarWave [info.wavePnt]
 			endif
+			// adjust SI prefix and SI multiplier in info struct, and adjust increment if auto-increment is on
+			GUIPSISetvar2SetSI (ctrlVal, info)
+			if (info.adjustIncrement)
+				info.increment = GUIPSetVar2SetIncr(ctrlVal, info.minIncrement)
+			endif
+			// reset format string to use adjusted SI prefix
 			string formatStr = ""
 			sprintf formatStr, "%%.%dg %c%s", info.nDisplayDigits, info.SIprefix, GetUserData(sva.win, sva.ctrlName, "UNITS")
-			// copy the info structure into a string so it can be userdata for the setvariable
+			// copy the info structure into a string and set it to userdata for the setvariable. Also adjust limits and formmat string
 			StructPut/S info, infoStr
 			SetVariable $sva.ctrlname win=$sva.win, limits={info.valMin/info.multiplier, info.valMax/info.multiplier, info.increment/info.multiplier}, format=formatStr, userdata(INFO)=infoStr
-			// re-set dependency formula for shadowVar
+			// re-set dependency formula for shadowVar with possible new multiplier
 			NVAR theShadowVar = $"root:packages:GUIP_shadows:" + sva.win + ":" + sva.ctrlName
 			if (info.wavePnt < 0)
 				setformula theShadowVar GetUserData(sva.win, sva.ctrlName, "PATH")  + " / " + num2str (info.multiplier)
@@ -357,7 +356,7 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 end
 
 
-//************************************* GUIPSISetvar2SetSI ****************************************************************
+// ************************************* GUIPSISetvar2SetSI ****************************************************************
 // given a value and an info struct, set SIprefix in the info struct to the best fitting SI prefix 
 // and set multiplier in the info struct to the corresponding power of 10. Then the shadowValue = theValueP/mult
 // if the value is 0, preserve the current SIPrefix
@@ -435,7 +434,7 @@ function GUIPSISetvar2SetSI(theValueP, info)
 End
 
 
-//************************************* GUIPSISetvar2MultFromPrefix ****************************************************************
+// ************************************* GUIPSISetvar2MultFromPrefix ****************************************************************
 // Given an SI prefix, this function returns the corresponding multiplier for a value in base units
 // The setvariable formatting maintains a space character between the number and the SI character. We use that as code for base unit
 // Last Modified: 2026/11/30 by Jamie Boyd
@@ -502,6 +501,9 @@ function GUIPSISetvar2MultFromPrefix (SIprefix)
 end
 
 
+// ************************************* GUIPSetVar2SetIncr ****************************************************************
+// given a value and a minimum increment, returns the larger of 1% of the order of magnitude of theValue or the minimum increment
+// Last Modified: 2026/11/30 by Jamie Boyd
 function GUIPSetVar2SetIncr(theValue, minIncrement)
 	variable theValue
 	variable minIncrement

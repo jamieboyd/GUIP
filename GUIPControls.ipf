@@ -190,7 +190,7 @@ end
 
 //******************************* GUIPSIsetVar2Proc **********************************************************************
 // Setvariable procedure that displays a shadow value with SI prefix applied, while changing the value of the controlled variable appropriately 
-// last modified 2026/11/29 by Jamie Boyd
+// last modified 2026/11/30 by Jamie Boyd
 Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 	STRUCT WMSetVariableAction &sva
 
@@ -203,6 +203,7 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 			NVAR theShadowVar = $"root:packages:GUIP_shadows:" + sva.win + ":" + sva.ctrlName
 			setformula theShadowVar ""
 			killvariables theShadowVar
+			// if data folder for control panel is empty, delete datafolder to
 			if (GUIPCountObjs ("root:packages:GUIP_shadows:" + sva.win, 2, "*", 0) == 0)
 				killDataFolder/Z $"root:packages:GUIP_shadows:" + sva.win
 			endif
@@ -212,16 +213,18 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 				// get the info structure from INFO user data
 				StructGet/S info, GetUserData(sva.win, sva.ctrlName, "INFO")
 				// make a reference to the variable or wave pointed to by the PATH user data
+				// and put value in a local variable
+				variable ctrlVal
 				if (info.wavePnt < 0)
 					NVAR theVar = $GetUserData(sva.win, sva.ctrlName, "PATH")
+					ctrlVal = theVar
 				else
 					WAVE theVarWave= $GetUserData(sva.win, sva.ctrlName, "PATH")
+					ctrlVal = theVarWave [info.wavePnt]
 				endif
-				// check for modifiers for increment and update the variable
-				// updating the variable will cause a dependency update event where we will adjust setvariable appearance, if necessary
-				variable ctrlVal = sva.dval
+				// put increment in a local variable and apply modifiers for increment
+				variable increment = info.increment
 				if ((sva.eventMod & 8) || (sva.eventMod & 4))// modifiers command/ctrl or option/alt
-					variable increment = info.increment
 					if (sva.eventMod == 11)  	// mouse down plus shift plus command/control for mult by 100 
 						increment *= 100
 					elseif (sva.eventMod == 7) //  mouse down plus shift plus option/alt to divide by 100
@@ -231,18 +234,17 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 					elseif  (sva.eventMod == 5)	//  mouse down plus  option/alt to divide by 10
 						increment /= 10
 					endif
-					if (sva.mousePart == 1)
-						ctrlVal -= info.increment / info.multiplier
-						ctrlVal += increment/info.multiplier
-					elseif (sva.mousePart == 2)
-						ctrlVal += info.increment/info.multiplier
-						ctrlVal -= increment/info.multiplier
-					endif
-					ctrlVal = max (info.valMin, min (info.valMax, ctrlVal*info.multiplier))
-				else
-					ctrlVal *= info.multiplier
 				endif
-				// set the var
+				// add the possibly adjusted increment to the variable
+				if (sva.mousePart == 1) // up arrow
+					ctrlVal += increment
+				elseif (sva.mousePart == 2) // down arrow
+					ctrlVal -= increment
+				endif
+				// because adjusted increments may go past the Min or max, scrunch to min/max
+				ctrlVal = max (info.valMin, min (info.valMax, ctrlVal))
+				// set the real controlled variable to the modified local copy
+				// updating the controlled variable will cause a dependency update event where we will adjust setvariable appearance, if necessary
 				if (info.wavePnt < 0)
 					theVar = ctrlVal
 				else
@@ -268,13 +270,16 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 				WAVE theVarWave= $GetUserData(sva.win, sva.ctrlName, "PATH")
 			endif
 			// parse string that user entered.
-			string ctrlValueStr		// value use typed, may contain exponent notation, in format like E3, e3, E-3, e-3
+			string ctrlValueStr		// value user typed, may contain exponent notation, in format like E3, e3, E-3, e-3
 			string ctrlSIPrefixStr	// SI prefix, what we care about
 			string ctrlBaseUnit		// not allowed to change, we compare and make sure user has not changed or omitted it
-			// use split string on what user typed. First pattern for the numeric value was from https://stackoverflow.com/questions/638565/parsing-scientific-notation-sensibly
+			// use split string on what user typed.
+			// First pattern for the numeric value was from https://stackoverflow.com/questions/638565/parsing-scientific-notation-sensibly
+			// the second gets an SI prefix or gets nothing if no SI prefix was entered
+			// the third pattern gets any number of letters and will get the base units
 			String regExp = "(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+\-]?\d+)?)(\s*[yzafpnuμµmkMGTPEZY]?)([[:alpha:]]+)"
 			SplitString /E=(regExp) sva.sval, ctrlValueStr, ctrlSIPrefixStr, ctrlBaseUnit
-			// sanity check the reaad value
+			// sanity check the value parsed from string representation sva.sval. It should match the numeric value in sva.dval
 			variable ctrlValue = str2num (ctrlValueStr)
 			if (ctrlValue != sva.dval)
 				return 0
@@ -299,8 +304,8 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 			if (info.SIprefix  != ctrlSIPrefix)
 				info.SIprefix = ctrlSIPrefix
 			endif
+			// set the multiplier from the SI prefix entered by user and save the info struct
 			info.multiplier = GUIPSISetvar2MultFromPrefix (ctrlSIPrefix)
-
 			StructPut/S info, infoStr
 			SetVariable $sva.ctrlname win=$sva.win, userdata(INFO)=infoStr
 			// set theVar, which will call dependency update
@@ -352,17 +357,19 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 end
 
 
-//*****************************************************************************************************
-// given a value, set SIprefix to the best fitting SI prefix and set mult to the corresponding power of 10.
+//************************************* GUIPSISetvar2SetSI ****************************************************************
+// given a value and an info struct, set SIprefix in the info struct to the best fitting SI prefix 
+// and set multiplier in the info struct to the corresponding power of 10. Then the shadowValue = theValueP/mult
 // if the value is 0, preserve the current SIPrefix
-// the shadowValue = theValueP/mult
+// Last Modified 2026/11/30 by Jamie Boyd
 function GUIPSISetvar2SetSI(theValueP, info)
 	variable theValueP
 	STRUCT SIsetVar2Struct &info
 	
+	// need to take absolute value to work for negative numbers
 	variable theValue = abs(theValueP)
 	// if the value is 0 and we have an SI prefix, preserve it.
-	// If the value is 0 and we don't have an SI prefix, use minIncrtement to set SI prefix
+	// If the value is 0 and we don't have an SI prefix, use minIncrement to set SI prefix
 	if (theValue == 0)
 		if (info.SIprefix == char2num (" "))
 			theValue = info.minIncrement
@@ -371,7 +378,7 @@ function GUIPSISetvar2SetSI(theValueP, info)
 			return 0
 		endif
 	endif
-	
+	// set the SI prefix based on order of magnitude
 	if (theValue >= 1E24)
 		info.SIprefix = char2num("Y")				// Y = Yotta
 		info.multiplier = 1E24
@@ -427,14 +434,11 @@ function GUIPSISetvar2SetSI(theValueP, info)
 	return 0
 End
 
-function GUIPSetVar2SetIncr(theValue, minIncrement)
-	variable theValue
-	variable minIncrement
-	
-	return max (minIncrement, 10^(floor(log (abs (theValue))) -2)) 
-end
 
-
+//************************************* GUIPSISetvar2MultFromPrefix ****************************************************************
+// Given an SI prefix, this function returns the corresponding multiplier for a value in base units
+// The setvariable formatting maintains a space character between the number and the SI character. We use that as code for base unit
+// Last Modified: 2026/11/30 by Jamie Boyd
 function GUIPSISetvar2MultFromPrefix (SIprefix)
 	variable SIprefix
 
@@ -496,6 +500,15 @@ function GUIPSISetvar2MultFromPrefix (SIprefix)
 	endSwitch
 	return mult
 end
+
+
+function GUIPSetVar2SetIncr(theValue, minIncrement)
+	variable theValue
+	variable minIncrement
+	
+	return max (minIncrement, 10^(floor(log (abs (theValue))) -2)) 
+end
+
 
 //********************************************************************************************************
 //**********************************************GUIPSetVar**************************************************

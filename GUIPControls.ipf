@@ -1,9 +1,10 @@
 #pragma TextEncoding = "UTF-8"
 #pragma rtGlobals=3		// Use modern global access method.
 #pragma IgorVersion=6.1
-#pragma version = 1.2
+#pragma version = 1.5
 
-// Modified: 2026/11/29 by Jamie Boyd added another method for SI setvariables
+// Modified: 2026/12/04 by Jamie Boyd edited SI setvariable 2 methods
+// Modified: 2026/11/29 by Jamie Boyd added another method for SI setvariable
 //	Modified: 2026/08/31 by Jamie Boyd added another method for 3-position toggle switch
 //	Modified: 2026/06/26 by Jamie Boyd better handling of sliders moving together
 //	Modified: 2026/06/19 by Jamie Boyd added extra option for MinMax slider
@@ -40,7 +41,6 @@ Structure SIsetVar2Struct
 	uchar adjustIncrement	// set automatically adjust increment
 	int32 wavePnt			// if the controlled variable is a point in a wave, this number is the index. Set to -1 if regular variable
 EndStructure
-
 
 
 //******************************* GUIPSIsetVar2Enable **********************************************************************
@@ -406,13 +406,13 @@ function GUIPSISetvar2SetSI(theValueP, info)
 		info.SIprefix = char2num(" ")				// base units, no prefix
 		info.multiplier = 1
 	elseif (theValue >= 1E-3)
-		info.SIprefix = char2num("m")				
+		info.SIprefix = char2num("m")				// m = milli
 		info.multiplier = 1E-3
 	elseif (theValue >= 1E-6)
 		info.SIprefix = char2num("u")				// µ=micro
 		info.multiplier = 1E-6	
 	elseif (theValue >= 1E-9)
-		info.SIprefix = char2num("n")			// n=nano
+		info.SIprefix = char2num("n")				// n=nano
 		info.multiplier = 1E-9
 	elseif (theValue >= 1E-12)
 		info.SIprefix =  char2num("p")				// p=pico
@@ -750,110 +750,10 @@ static Function GUIPSIsetVarAdjustIncr (windowName, ctrlName, theVal, minIncr)
 	variable theVal
 	variable minIncr
 
-		variable absGval = abs (theVal)
+	variable absGval = abs (theVal)
+ 	variable newIncr = max (minIncr, 10^(floor(log (abs (theVal))) -2)) 
+ 	SetVariable $ctrlname win = $windowName, limits={(-INF),(INF), newIncr}
 
-		if (absGval< 10.0001^-24)
-			SetVariable $ctrlname win = $windowName, limits={(-INF),(INF), (max (minIncr, 10^-26))}
-		elseif (absGval< 10.0001^-23)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-25))}
-		elseif (absGval< 10.0001^-22)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^-24))}
-		elseif (absGval< 10.0001^-21)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-23))}
-		elseif (absGval< 10.0001^-20)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-22))}
-		elseif (absGval< 10.0001^-19)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-21))}
-		elseif (absGval< 10.0001^-18)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-20))}
-		elseif (absGval< 10.0001^-17)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-19))}
-		elseif (absGval< 10.0001^-16)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-18))}
-		elseif (absGval< 10.0001^-15)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-17))}
-		elseif (absGval< 10.0001^-14)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-16))}
-		elseif (absGval< 10.0001^-13)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-15))}
-		elseif (absGval< 10.0001^-12)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-14))}
-		elseif (absGval< 10.0001^-11)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-13))}
-		elseif (absGval< 10.0001^-10)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-12))}
-		elseif (absGval< 10.0001^-9)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-11))}
-		elseif (absGval< 10.0001^-8)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-10))}
-		elseif (absGval< 10.0001^-7)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-9))}
-		elseif (absGval < 10.0001^-6)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-8))}
-		elseif (absGval < 10.0001^-5)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-7))}
-		elseif (absGval< 10.0001^-4)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF), (max (minIncr, 10^-6))}
-		elseif (absGval< 10.0001^-3)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^-5))}
-		elseif (absGval< 10.0001^-2)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^-4))}
-		elseif (absGval< 10.0001^-1)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^-3))}
-		elseif (absGval< 10.0001^0)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^-2))}
-		elseif (absGval< 9.9999^1)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^-1))}
-		elseif (absGval< 9.9999^2)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^0))}
-		elseif (absGval< 9.9999^3)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^1))}
-		elseif (absGval< 9.9999^4)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^2))}
-		elseif (absGval< 9.9999^5)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^3))}
-		elseif (absGval< 9.9999^6)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^4))}
-		elseif (absGval< 9.9999^7)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^5))}
-		elseif (absGval< 9.9999^8)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^6))}
-		elseif (absGval< 9.9999^9)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^7))}
-		elseif (absGval< 9.9999^10)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^8))}
-		elseif (absGval< 9.9999^11)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^9))}
-		elseif (absGval< 9.9999^12)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^10))}
-		elseif (absGval< 9.9999^13)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^11))}
-		elseif (absGval< 9.9999^14)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^12))}
-		elseif (absGval< 9.9999^15)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^13))}
-		elseif (absGval< 9.9999^16)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^14))}
-		elseif (absGval< 9.9999^17)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^15))}
-		elseif (absGval< 9.9999^18)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^16))}
-		elseif (absGval< 9.9999^19)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^17))}
-		elseif (absGval< 9.9999^20)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^18))}
-		elseif (absGval< 9.9999^21)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^19))}
-		elseif (absGval< 9.9999^22)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^20))}
-		elseif (absGval< 9.9999^23)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^21))}
-		elseif (absGval< 9.9999^24)
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^22))}
-		else
-			SetVariable $ctrlname win=$windowName, limits={(-INF),(INF),(max (minIncr, 10^23))}
-		endif
-	end
 end
 
 //*****************************************************************************************************

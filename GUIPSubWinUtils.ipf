@@ -22,6 +22,11 @@ Menu "GraphMarquee"
 	"Shrink SubWindows", /Q, GUIPSubWin_Shrink ()
 end
 
+CONSTANT kSUBWIN_ADD_ROW = 0
+CONSTANT kSUBWIN_ADD_COLUMN = 1
+CONSTANT kSUBWIN_RESIZE_BY_WIDTH = 1
+CONSTANT kSUBWIN_RESIZE_BY_HEIGHT = 0
+
 //***********************************************************************************	
 // a structure used to pass arguments to the plotting function, just because there are potentially so many of them
 // Last Modified 2025/07/29 by Jamie Boyd
@@ -350,7 +355,6 @@ function GUIPSubWin_Add (cs)
 			cs.addContent(cs)
 			SetAxis /W= $cs.graphName + "#" + cs.subWin bottom info.xStart, info.xEnd
 			SetAxis /W= $cs.graphName + "#" + cs.subWin left info.yStart, info.yEnd
-			ModifyGraph/w= $cs.graphName + "#" + cs.subWin nticks=0,noLabel=2
 		endif
 			PopupMenu arrangePopup win=$cs.graphName +"#controlPanel", mode = GUIPSubWin_WhichArrangement (info.nCols, info.nRows, theGraphName=cs.graphName)
 

@@ -37,8 +37,9 @@ Structure SIsetVar2Struct
 	double valMin			// minimum val variable can take, or -INF if no limit. In  base units, not SI
 	double valMax			// maximum val variable can take, or INF if no limit.  In not base units, not SI
 	double increment			// increment that is applied when up and down arrows are pressed.  In base units, not SI
-	double minIncrement		// minimum allowed increment, if autoIncrement is on. In base units, not SI
+	double minIncrement		// minimum allowed increment, if autoIncrement is on. In base units, not SI.
 	uchar adjustIncrement	// set automatically adjust increment
+	double resolution		// if non-zero, rounds controlled value to the resolution (floating point errors) and also limits smallest SI prefix
 	int32 wavePnt			// if the controlled variable is a point in a wave, this number is the index. Set to -1 if regular variable
 EndStructure
 
@@ -46,18 +47,19 @@ EndStructure
 //******************************* GUIPSIsetVar2Enable **********************************************************************
 // Modifies a setvariable control to use GUIPSIsetVar2Proc
 // Last Modified: 2026/11/29 by Jamie Boyd  - added some bounds checking
-function GUIPSIsetVar2Enable(panelName, setVariableName, addFuncStr, MinVal, MaxVal, MinIncr, adjustIncr, nDisplayDigits, unitStr, theVariablePath, wavePnt)
+function GUIPSIsetVar2Enable(panelName, setVariableName, addFuncStr, MinVal, MaxVal, MinIncr, adjustIncr, nDisplayDigits, unitStr, theVariablePath, wavePnt, resolution)
 	string panelName			// name of panel control is on, or empty string for topmost window
-	string setVariableName		// name of control
-	string addFuncStr			// name of additional setvariable function to run after adjusting value of variable, or "" if no function 
-	variable minVal				// minimum value variable can have, or -INF if no limit
-	variable maxVal				// maximum value variable can have, or INF if no limit
+	string setVariableName	// name of control
+	string addFuncStr		// name of additional setvariable function to run after adjusting value of variable, or "" if no function 
+	variable minVal			// minimum value variable can have, or -INF if no limit
+	variable maxVal			// maximum value variable can have, or INF if no limit
 	variable minIncr			// minimum increment allowed, useful if minVal and maxVal span 0. Or just the increment, if adjustIncr is 0
-	variable adjustIncr			// set to automatically adjust increment to 1% of current value
-	variable nDisplayDigits		// number of digits to display in the setvariable
-	string UnitStr				// base units of variable, e.g. s, m, Hz
+	variable adjustIncr		// set to automatically adjust increment to 1% of current value
+	variable nDisplayDigits// number of digits to display in the setvariable.
+	string UnitStr			// base units of variable, e.g. s, m, Hz
 	string theVariablePath	// full path to the variable or wave we want to link to
 	variable wavePnt			// if the controlled variable is a point in a wave, this number is the index. Set to -1 if regular variable
+	variable resolution		// the controlled value is scrunched to the resolution, and the SI prefix will never go smaller than resoltion when value is 0
 	
 	// reference the variable we are to control (theVar) - we are passed the path to the variable so make NVAR reference
 	// theVar is always kept in base units. 
@@ -113,6 +115,7 @@ function GUIPSIsetVar2Enable(panelName, setVariableName, addFuncStr, MinVal, Max
 	endif
 	info.valMin = minVal
 	info.valMax = maxVal
+	info.resolution = resolution
 	// set SI prefix and multiplier to base units to start, i.e. no SI prefix and mult = 1
 	info.SIprefix = char2num(" ")
 	info.multiplier = 1
@@ -201,8 +204,7 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 	
 	Struct SIsetVar2Struct info
 	String infoStr
-	Variable ctrlVal
-	
+	Variable ctrlVal		// local copy of the value to be controlled
 	switch (sva.eventCode)
 		case -1:			// -1 control being killed
 			// delete the associated shadow variable
@@ -248,6 +250,10 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 				endif
 				// because adjusted increments may go past the min or max, scrunch to min/max
 				ctrlVal = max (info.valMin, min (info.valMax, ctrlVal))
+				// if we have a resolution, scrunch to the resolution
+				if (info.resolution)
+					ctrlVal = round (ctrlVal/info.resolution) * info.resolution
+				endif
 				// set the real controlled variable to the modified local copy
 				// updating the controlled variable will cause a dependency update event (6) where we will adjust setvariable appearance, if necessary
 				if (info.wavePnt < 0)
@@ -272,45 +278,45 @@ Function GUIPSIsetVar2Proc(sva) : SetVariableControl
 				ctrlVal = theVarWave [info.wavePnt]
 			endif
 			// parse string that user entered.
-			string ctrlValueStr		// value user typed, may contain exponent notation, in format like E3, e3, E-3, e-3
-			string ctrlSIPrefixStr	// SI prefix, what we care about
-			string ctrlBaseUnit		// not allowed to change, we compare and make sure user has not changed or omitted it
+			string ShadowValStr		// what user typed, may contain exponent notation, in format like E3, e3, E-3, e-3
+			string SIPrefixStr		// SI prefix, user may have changed this
+			string BaseUnit			// not allowed to change, we compare and make sure user has not changed or omitted it
+			Variable shadowVal		// local copy of the SI-enhanced value displayed in the setvariable and user edits
 			// use split string on what user typed.
 			// First pattern to get a numeric value that optionally uses scientific notation is from 
 			// https://stackoverflow.com/questions/638565/parsing-scientific-notation-sensibly
 			// the second pattern gets an SI prefix or gets nothing if no SI prefix was entered
 			// the third pattern gets any number of letters and will get the string for the base unit
 			String regExp = "(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+\-]?\d+)?)(\s*[yzafpnuμµmkMGTPEZY]?)([[:alpha:]]+)"
-			SplitString /E=(regExp) sva.sval, ctrlValueStr, ctrlSIPrefixStr, ctrlBaseUnit
+			SplitString /E=(regExp) sva.sval, ShadowValStr, SIPrefixStr, BaseUnit
 			// sanity check the value parsed from string representation sva.sval. It should match the numeric value in sva.dval
-			variable ctrlValue = str2num (ctrlValueStr)
-			if (ctrlValue != sva.dval)
+			shadowVal = str2num (ShadowValStr)
+			if (shadowVal != sva.dval)
 				return 0
 			endif
 			// sanity check base unit, not including base unit is hint that user may have a typo
-			string baseUnit = GetUserData(sva.win, sva.ctrlName, "UNITS")
-			if (cmpStr (ctrlBaseUnit, baseUnit) != 0)
+			if (cmpStr (BaseUnit, GetUserData(sva.win, sva.ctrlName, "UNITS")) != 0)
 				return 0
 			endif
 			// set SI prefix
-			variable ctrlSIPrefix
 			// if no SI prefix was found, using space as code for base units
-			if (strlen (ctrlSIPrefixStr) > 1)
-				ctrlSIPrefixStr = ctrlSIPrefixStr [strlen (ctrlSIPrefixStr) -1]
+			if (strlen (SIPrefixStr) > 1)
+				SIPrefixStr = SIPrefixStr [strlen (SIPrefixStr) -1]
 			endif
-			if (cmpStr (ctrlSIPrefixStr, "") ==0)
-				ctrlSIPrefix =  char2num (" ")
+			if (cmpStr (SIPrefixStr, "") ==0)
+				info.SIprefix =  char2num (" ")
 			else
-				ctrlSIPrefix = char2num (ctrlSIPrefixStr)
+				info.SIprefix = char2num (SIPrefixStr)
 			endif
-			// save possibly changed SI prefix in INFO struct
-			info.SIprefix = ctrlSIPrefix
 			// set the multiplier from the SI prefix entered by user and save the info struct
-			info.multiplier = GUIPSISetvar2MultFromPrefix (ctrlSIPrefix)
+			info.multiplier = GUIPSISetvar2MultFromPrefix (info.SIprefix)
 			StructPut/S info, infoStr
 			SetVariable $sva.ctrlname win=$sva.win, userdata(INFO)=infoStr
-			// multiply local copy of controlled variable with multiplier
-			ctrlVal = sva.dval * info.multiplier
+			// multiply shadow variable by multiplier and scrunch to resolution
+			ctrlVal = shadowVal * info.multiplier
+			if (info.resolution)
+				ctrlVal = round (ctrlVal/info.resolution) * info.resolution
+			endif
 			// set controlled variable to local copy
 			if (info.wavePnt < 0)
 				theVar = ctrlVal
@@ -360,23 +366,15 @@ end
 // given a value and an info struct, set SIprefix in the info struct to the best fitting SI prefix 
 // and set multiplier in the info struct to the corresponding power of 10. Then the shadowValue = theValueP/mult
 // if the value is 0, preserve the current SIPrefix
-// Last Modified 2026/11/30 by Jamie Boyd
+// Last Modified 2026/12/09 by Jamie Boyd
 function GUIPSISetvar2SetSI(theValueP, info)
 	variable theValueP
 	STRUCT SIsetVar2Struct &info
 	
 	// need to take absolute value to work for negative numbers
 	variable theValue = abs(theValueP)
-	// if the value is 0 and we have an SI prefix, preserve it.
-	// If the value is 0 and we don't have an SI prefix, use minIncrement to set SI prefix
-	if (theValue == 0)
-		if (info.SIprefix == char2num (" "))
-			theValue = info.minIncrement
-		else
-			info.multiplier = GUIPSISetvar2MultFromPrefix (info.SIprefix)
-			return 0
-		endif
-	endif
+	// If the value is near 0, use resolution to set SI prefix, else we get correct but meaningless yocto for 0
+	theValue = max (theValue, info.resolution)
 	// set the SI prefix based on order of magnitude
 	if (theValue >= 1E24)
 		info.SIprefix = char2num("Y")				// Y = Yotta
@@ -388,7 +386,7 @@ function GUIPSISetvar2SetSI(theValueP, info)
 		info.SIprefix = char2num("E")				// E=Exa
 		info.multiplier = 1E18
 	elseif (theValue >= 1E15)
-		info.SIprefix =  char2num("P")				// P=Peta
+		info.SIprefix =  char2num("P")			// P=Peta
 		info.multiplier = 1E15
 	elseif (theValue >= 1E12)
 		info.SIprefix = char2num("T")				// T=Tera
@@ -415,7 +413,7 @@ function GUIPSISetvar2SetSI(theValueP, info)
 		info.SIprefix = char2num("n")				// n=nano
 		info.multiplier = 1E-9
 	elseif (theValue >= 1E-12)
-		info.SIprefix =  char2num("p")				// p=pico
+		info.SIprefix =  char2num("p")			// p=pico
 		info.multiplier = 1E-12
 	elseif (theValue >= 1E-15)
 		info.SIprefix = char2num("f")				// f=femto	
@@ -424,13 +422,12 @@ function GUIPSISetvar2SetSI(theValueP, info)
 		info.SIprefix = char2num("a")				// a=atto
 		info.multiplier = 1E-18
 	elseif (theValue >= 1E-21)
-		info.SIprefix = char2num("z")				// z=zepto
+		info.SIprefix = char2num("z")				// z=zepto  
 		info.multiplier = 1E-21
 	else
-		info.SIprefix = char2num("y")				// y=yokto
+		info.SIprefix = char2num("y")				// y=yocto
 		info.multiplier = 1E-24
 	endif
-	return 0
 End
 
 
